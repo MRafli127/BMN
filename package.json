@@ -31,6 +31,11 @@
   ],
   "author": "SIPP-BMN",
   "license": "MIT",
+  "overrides": {
+    "@hookform/resolvers": {
+      "zod": "^4.4.3"
+    }
+  },
   "devDependencies": {
     "playwright": "^1.61.1"
   }
