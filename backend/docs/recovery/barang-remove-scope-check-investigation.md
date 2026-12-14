@@ -455,3 +455,37 @@ Tambahkan kolom `deletedAt` atau `isDeleted` ke model `Barang`. Delete service m
 Meskipun cek DIPINJAM sudah ada, tambahkan blok defensif yang menghitung dan mengembalikan `jumlahTersedia` berdasarkan `detailPeminjaman` yang ada saat penghapusan. Ini perlindungan extra terhadap edge case data tidak konsisten.
 
 **Trade-off:** Perubahan kecil di service. Tidak ada schema change. Menambah ketahanan tanpa mengubah behaviour normal.
+
+---
+
+## 10. Status Implementasi (diperbarui 2026-12-14)
+
+Dokumen ini pada awalnya ditulis sebagai investigasi **tanpa implementasi**
+(bagian 9 "Opsi Perbaikan (Tanpa Implementasi — Keputusan Anda)"). Selama
+pemulihan repository (lihat `docs/recovery/BMN_PRE_REMEDIATION_BASELINE.md` dan
+`docs/audit/BMN_POST_PULL_REPOSITORY_AND_RECOVERY_AUDIT.md`), temuan di atas
+sudah ditindaklanjuti:
+
+| Temuan | Status | Implementasi |
+|---|---|---|
+| Tidak ada scope-check per-satker saat delete barang | **DIPERBAIKI** | `barang.service.remove()` memuat cek scope satker terhadap `satkerAkses` aktor, di dalam transaksi, memakai `kodeSatker` terbaru dari database (defense TOCTOU). |
+| Opsi C ("scope-check satker di route") | **DIIMPLEMENTASI BERBEDA** | Pengecekan dilakukan di **service**, bukan di route, karena service adalah choke point tunggal untuk penghapusan barang. Route hanya meneruskan identitas & role aktif aktor. |
+| `req.user.role` = role AKTIF | dipakai | Role aktif sudah divalidasi terhadap role live oleh `authMiddleware`, jadi aman dipakai sebagai penentu bypass `SUPER_ADMIN`. |
+| Barang tanpa `kodeSatker` (legacy) | ditangani | Tidak dimiliki satker mana pun → tidak dianggap "di luar scope" (mengikuti konvensi `cekScopeSatker()` di `peminjaman.service.js`). |
+| Penghapusan preemptif `detailPeminjaman` | **tetap** | Mempertahankan perilaku lama. Opsi B (tabel arsip) dan Opsi D (soft delete) **belum** dikerjakan — keduanya mengubah skema dan butuh keputusan pemilik. |
+
+### 10.1 Bukti verifikasi
+
+`backend/tests/barang-scope-authorization.test.js` (butuh `TEST_DATABASE_URL`):
+
+- admin TIDAK boleh menghapus barang satker lain → **403**, barang tetap ada;
+- admin boleh menghapus barang di satkernya sendiri → barang terhapus;
+- super admin (role aktif `SUPER_ADMIN`) boleh lintas satker → barang terhapus;
+- barang tanpa `kodeSatker` tidak terkunci oleh admin berscope → barang terhapus.
+
+### 10.2 Catatan
+
+Revert `b6d8f43` (yang membatalkan `d7e9093`) **tidak disertai alasan** —
+commit message-nya hanya boilerplate `git revert`. Karena itu, implementasi di
+atas memakai pendekatan yang lebih ketat daripada `d7e9093` (cek di dalam
+transaksi + re-check `kodeSatker` terbaru) dan ditopang pengujian otomatis.
