@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [admin, main]
+  pull_request:
+    branches: [admin, main]
+
+jobs:
+  backend:
+    name: Backend (test + migrasi + entry point)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: bmn
+          POSTGRES_PASSWORD: bmntest
+          POSTGRES_DB: bmntest
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bmn -d bmntest"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://bmn:bmntest@localhost:5432/bmntest
+      DIRECT_URL: postgresql://bmn:bmntest@localhost:5432/bmntest
+      TEST_DATABASE_URL: postgresql://bmn:bmntest@localhost:5432/bmntest
+      JWT_ACCESS_SECRET: ci-access-secret-minimum-32-karakter-panjang
+      JWT_REFRESH_SECRET: ci-refresh-secret-minimum-32-karakter-panjang
+      CRON_SECRET: ci-cron-secret-minimum-32-karakter-panjang
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Validasi schema Prisma
+        working-directory: backend
+        run: npx prisma validate
+
+      - name: Deploy migrasi ke database bersih
+        working-directory: backend
+        run: npx prisma migrate deploy
+
+      - name: Generate Prisma Client
+        working-directory: backend
+        run: npx prisma generate
+
+      - name: Jalankan test backend
+        run: npm test
+
+  frontend:
+    name: Frontend (build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Build
+        run: npm run build --workspace=frontend
