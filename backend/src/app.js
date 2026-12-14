@@ -11,6 +11,7 @@ const cookieParser = require('cookie-parser');
 const path = require('path');
 
 const env = require('./config/env');
+const { originAllowlist } = require('./config/cors');
 const apiRoutes = require('./routes');
 const { notFoundHandler, errorHandler } = require('./middleware/error.middleware');
 const { etagMiddleware } = require('./middleware/etag.middleware');
@@ -33,10 +34,12 @@ app.use(
 // sehingga transfer lebih cepat, terutama pada koneksi lambat.
 app.use(compression());
 
-// CORS — izinkan frontend mengirim cookie (refresh token)
+// CORS — izinkan frontend mengirim cookie (refresh token).
+// Origin memakai ALLOWLIST eksplisit (lihat config/cors.js): header
+// Access-Control-Allow-Origin hanya dikirim untuk origin yang terdaftar.
 app.use(
   cors({
-    origin: env.clientUrl,
+    origin: originAllowlist,
     credentials: true,
   })
 );

@@ -117,6 +117,14 @@ const env = {
   clientUrl: process.env.CLIENT_URL || 'http://localhost:3000',
   appUrl: process.env.APP_URL || 'http://localhost:5000',
 
+  // Allowlist origin CORS. CLIENT_URL tetap menjadi allowlist utama;
+  // CLIENT_URLS menambah origin lain yang disetujui (dipisahkan dengan koma),
+  // mis. preview deployment Vercel. Tidak boleh memakai "*".
+  clientUrls: (process.env.CLIENT_URLS || '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean),
+
   databaseUrl: process.env.DATABASE_URL,
 
   jwt: {
