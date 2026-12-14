@@ -1,6 +1,6 @@
 # BMN — LAPORAN REMEDIASI
 
-**Tanggal:** 2026-12-14 (Asia/Jakarta)
+**Tanggal:** 2026-12-14 (Asia/Jakarta) — diperbarui 2026-12-15 (allowlist CORS, CI, test, penghapusan lockfile frontend)
 **Cabang:** `admin`
 **Rujukan:** `docs/recovery/BMN_PRE_REMEDIATION_BASELINE.md` (baseline pra-remediasi),
 `docs/audit/BMN_POST_PULL_REPOSITORY_AND_RECOVERY_AUDIT.md` (audit post-pull),
@@ -38,6 +38,11 @@ database production, kredensial, atau deployment.
   `origin/admin`. Lockfile sekarang valid JSON (674 package) dan diuji oleh
   `backend/tests/dependency-integrity.test.js`.
 - 2 commit lokal yang harus bertahan (`8f9c4b4`, `d08b30d`) tetap ada di riwayat.
+- `frontend/package-lock.json` **dihapus**: file itu declares `@hookform/resolvers
+  ^3.9.1` sementara `frontend/package.json` meminta `^5.5.7`, dan karena repo
+  memakai npm workspaces, lockfile yang otoritatif adalah lockfile root.
+  Penghapusan ini sekaligus mengembalikan intent pengguna (file dihapus manual
+  sebelum pull, lalu tidak sengaja dikembalikan oleh proses merge).
 
 ### 2.2 Entry point serverless (G2)
 
