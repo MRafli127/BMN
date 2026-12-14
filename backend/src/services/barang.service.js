@@ -246,42 +246,84 @@ async function update(id, data, fotoPath, adminId = null, requestInfo = {}) {
 }
 
 // --- Hapus barang ---
-async function remove(id, adminId = null, requestInfo = {}) {
+// Otorisasi per-satker dilakukan DI DALAM service (bukan hanya di route),
+// karena service adalah titik choke tunggal untuk penghapusan barang.
+// Identitas aktor diambil dari server (req.user.id / req.user.role), bukan
+// dari body/query, dan scope di-re-check DI DALAM transaksi untuk menutup
+// celah TOCTOU (kodeSatker bisa berubah antara pengecekan dan delete).
+//
+// activeRole: role AKTIF yang dipilih pengguna (sudah divalidasi terhadap
+// role live oleh authMiddleware). Ikut konvensi codebase: SUPER_ADMIN
+// (role aktif) bypass, ADMIN dibatasi oleh satkerAkses.
+async function remove(id, adminId = null, requestInfo = {}, activeRole = null) {
+  // Ambil data admin (live dari DB) — termasuk satkerAkses untuk cek scope.
+  const admin = adminId
+    ? await prisma.user.findUnique({
+        where: { id: adminId },
+        select: { id: true, nama: true, email: true, roles: true, satkerAkses: true },
+      })
+    : null;
+
+  // Role efektif: role aktif bila tersedia, jika tidak fallback ke role live.
+  const roleEfektif =
+    activeRole || (admin?.roles?.includes('SUPER_ADMIN') ? 'SUPER_ADMIN' : 'ADMIN');
+
   // Cek barang ada atau tidak
   const barang = await prisma.barang.findUnique({
     where: { id },
   });
   if (!barang) throw new AppError('Barang tidak ditemukan.', 404);
 
-  // Cek apakah ada detail peminjaman aktif (DIPINJAM)
-  const detailAktif = await prisma.detailPeminjaman.findFirst({
-    where: { barangId: id, statusItem: 'DIPINJAM' },
-  });
-  if (detailAktif) {
-    throw new AppError('Barang tidak dapat dihapus karena sedang dipinjam.', 400);
-  }
-
-  // Cek apakah ada relasi detail_peminjaman APAPUN (termasuk DIKEMBALIKAN)
-  // Jika ada, hapus relasi tersebut lebih dulu agar tidak violation foreign key
-  const detailPeminjaman = await prisma.detailPeminjaman.findMany({
-    where: { barangId: id },
-  });
-
-  if (detailPeminjaman.length > 0) {
-    // Hapus detail peminjaman terkait lebih dulu
-    await prisma.detailPeminjaman.deleteMany({
-      where: { barangId: id },
-    });
-  }
-
-  await prisma.barang.delete({ where: { id } });
-
-  // Audit log: catat penghapusan barang dengan detail lengkap
   const kodeBarangStr = [barang.kodeSatker || '-', barang.kodeBarangBmn || '-', barang.nup || '-'].join(' - ');
-  const admin = adminId
-    ? await prisma.user.findUnique({ where: { id: adminId }, select: { id: true, nama: true, email: true } })
-    : null;
 
+  // Semua operasi tulis (cek scope + hapus relasi + hapus barang) dalam satu
+  // transaksi: scope yang dicek adalah kodeSatker TERBARU dari database.
+  await prisma.$transaction(async (tx) => {
+    // 1. Re-check scope satker (TOCTOU defense) memakai kodeSatker terbaru.
+    const barangTerbaru = await tx.barang.findUnique({
+      where: { id },
+      select: { kodeSatker: true },
+    });
+
+    if (barangTerbaru) {
+      // SUPER_ADMIN (role efektif) punya akses ke semua satker.
+      // ADMIN dengan satkerAkses kosong = akses semua satker.
+      // Barang tanpa kodeSatker (legacy) tidak dimiliki satker mana pun →
+      // mengikuti konvensi cekScopeSatker() di peminjaman.service.js.
+      const satkerAkses = admin?.satkerAkses || [];
+      const kodeSatker = barangTerbaru.kodeSatker;
+      if (
+        roleEfektif !== 'SUPER_ADMIN' &&
+        satkerAkses.length > 0 &&
+        kodeSatker &&
+        !satkerAkses.includes(kodeSatker)
+      ) {
+        throw new AppError(
+          'Anda tidak memiliki akses untuk mengelola barang di satker ini.',
+          403,
+        );
+      }
+    }
+
+    // 2. Cek apakah ada detail peminjaman aktif (DIPINJAM)
+    const detailAktif = await tx.detailPeminjaman.findFirst({
+      where: { barangId: id, statusItem: 'DIPINJAM' },
+    });
+    if (detailAktif) {
+      throw new AppError('Barang tidak dapat dihapus karena sedang dipinjam.', 400);
+    }
+
+    // 3. Hapus relasi detail_peminjaman (termasuk DIKEMBALIKAN) bila ada —
+    //    foreign key constraint mencegah delete barang selama relasi masih ada.
+    await tx.detailPeminjaman.deleteMany({ where: { barangId: id } });
+
+    // 4. Hapus barang.
+    await tx.barang.delete({ where: { id } });
+  });
+
+  // Audit log: catat penghapusan barang dengan detail lengkap.
+  // Fire-and-forget di luar transaksi — desain original: kegagalan audit log
+  // tidak menggagalkan operasi utama.
   auditLogService.log({
     userId: admin?.id || null,
     userEmail: admin?.email || null,

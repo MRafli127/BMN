@@ -16,6 +16,7 @@ const exportRoutes = require('./export.routes');
 const notificationRoutes = require('./notification.routes');
 const importLogRoutes = require('./importLog.routes');
 const satkerRoutes = require('./satker.routes');
+const cronRoutes = require('./cron.routes');
 
 const router = express.Router();
 
@@ -47,5 +48,8 @@ router.use('/export', exportRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/import-logs', importLogRoutes);
 router.use('/satker', satkerRoutes);
+
+// Endpoint job terjadwal (Vercel Cron) — dilindungi CRON_SECRET
+router.use('/cron', cronRoutes);
 
 module.exports = router;

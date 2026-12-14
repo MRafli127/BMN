@@ -119,6 +119,7 @@ model Peminjaman {
   admin                    User?              @relation("PeminjamanDisetujuiAdmin", fields: [disetujuiOleh], references: [id])
   peminjam                 User               @relation("PeminjamanOlehPeminjam", fields: [userId], references: [id])
 
+  @@unique([nomorSurat, tahunSurat], name: "nomorSuratTahunSurat", map: "peminjaman_nomor_surat_tahun_surat_unique")
   @@index([userId])
   @@index([status])
   @@index([kodePeminjaman])
@@ -149,6 +150,23 @@ model NomorSuratCounter {
 
   @@unique([jenis, tahun])
   @@map("nomor_surat_counter")
+}
+
+// Reservasi nomor surat per peminjam (dibuat oleh migration
+// 20260702000000_add_nomor_surat_reservasi). Tidak lagi dipakai oleh
+// service aktif, tetapi tabelnya masih ada di database — model ini
+// dipertahankan agar schema.prisma tetap sinkron dengan database
+// (menjbridge drift) tanpa perlu DROP TABLE.
+model NomorSuratReservasi {
+  id        String   @id @default(uuid())
+  userId    String
+  jenis     String
+  tahun     Int
+  urutan    Int
+  createdAt DateTime @default(now())
+
+  @@unique([userId, jenis, tahun])
+  @@map("nomor_surat_reservasi")
 }
 
 model AuditLog {

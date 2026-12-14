@@ -22,7 +22,15 @@ const etagStore = new Map(); // key: `${userId}:${role}:${satkerKey}:${method}:$
 // Cleanup old entries setiap 10 menit
 const CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
 const MAX_ENTRIES = 10000;
-setInterval(() => {
+
+// PENTING: timer di-unref() supaya TIDAK menahan event loop tetap hidup.
+//  - Di serverless (Vercel) instance dibekukan; timer yang aktif menahan
+//    proses tetap berjalan dan menahan cold start berikutnya.
+//  - Di test runner, interval yang aktif membuat proses test tidak pernah
+//    keluar (test runner menunggu event loop kosong).
+// Timer tetap berjalan selama ada aktivitas (event loop tidak kosong),
+// dan boleh mati saat proses selesai — itulah memang perilaku yang diinginkan.
+const cleanupTimer = setInterval(() => {
   if (etagStore.size > MAX_ENTRIES) {
     // Hapus 50% oldest entries
     const entries = Array.from(etagStore.entries());
@@ -30,6 +38,8 @@ setInterval(() => {
     toDelete.forEach(([key]) => etagStore.delete(key));
   }
 }, CLEANUP_INTERVAL_MS);
+
+if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
 
 function getEtagKey(req, tokenPayload) {
   // Key HARUS menyertakan identitas user dari token yang sudah diverifikasi.

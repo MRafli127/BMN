@@ -21,7 +21,8 @@
     "backup": "npm run backup --workspace=backend",
     "backup:list": "npm run backup:list --workspace=backend",
     "backup:run": "npm run backup:run --workspace=backend",
-    "restore": "npm run restore --workspace=backend"
+    "restore": "npm run restore --workspace=backend",
+    "test": "node --test \"backend/tests/*.test.js\""
   },
   "keywords": [
     "bmn",

@@ -2,17 +2,27 @@
   "version": 2,
   "builds": [
     {
-      "src": "src/server.js",
+      "src": "src/handler.js",
       "use": "@vercel/node"
     }
   ],
   "routes": [
     {
       "src": "/(.*)",
-      "dest": "src/server.js"
+      "dest": "src/handler.js"
     }
   ],
   "installCommand": "npm install",
   "devCommand": "npm run dev",
-  "regions": ["sin1"]
+  "regions": ["sin1"],
+  "crons": [
+    {
+      "path": "/api/cron/notifikasi-pensiun",
+      "schedule": "0 17 * * *"
+    },
+    {
+      "path": "/api/cron/backup",
+      "schedule": "0 17 * * *"
+    }
+  ]
 }

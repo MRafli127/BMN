@@ -10,6 +10,7 @@
 // ============================================================
 
 const { prisma } = require('../config/database');
+const { Prisma } = require('@prisma/client');
 const { urlPublik } = require('../utils/apiResponse');
 const { parsePagination } = require('../utils/pagination');
 const { AppError } = require('../middleware/error.middleware');
@@ -405,33 +406,61 @@ async function create(userId, data, dokumenDataUrl, requestInfo = {}) {
 
   const tahunSurat = new Date().getFullYear();
 
-  const created = await prisma.$transaction(async (tx) => {
-    // Nomor surat berurut & unik per tahun (atomik, anti race condition).
-    const nomorSurat = await nomorSuratService.ambil(tx, nomorSuratService.JENIS.PEMINJAMAN, tahunSurat);
+  // RETRY LOGIC: wrap HANYA $transaction dengan retry loop. Kode error P2002
+  // (unique constraint violation dari partial unique index
+  // peminjaman_nomor_surat_tahun_surat_unique) = ada collision nomor surat —
+  // retry transaksi dari awal agar nomorSuratService.ambil() mendapat nomor baru.
+  // Operasi pasca-transaction (audit log, notifikasi, serialisasi) TIDAK di-retry
+  // karena tidak mengubah data dan tidak bisa menyebabkan duplikat.
+  const MAX_RETRIES = 3;
+  const RETRY_DELAY_MS = 100;
+  let created;
 
-    return tx.peminjaman.create({
-      data: {
-        kodeTransaksi,
-        kodePeminjaman: kodeSnapshot, // Snapshot kode barang pertama (kolom wajib)
+  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      created = await prisma.$transaction(async (tx) => {
+        // Nomor surat berurut & unik per tahun (atomik, anti race condition).
+        const nomorSurat = await nomorSuratService.ambil(tx, nomorSuratService.JENIS.PEMINJAMAN, tahunSurat);
+
+        return tx.peminjaman.create({
+          data: {
+            kodeTransaksi,
+            kodePeminjaman: kodeSnapshot, // Snapshot kode barang pertama (kolom wajib)
+            userId,
+            nomorSurat,
+            tahunSurat,
+            tanggalPinjamRencana: data.tanggalPinjamRencana || null,
+            tanggalKembaliRencana: data.tanggalKembaliRencana || null,
+            // Pengajuan langsung: waktu kirim = sekarang. Draft: belum dikirim (null),
+            // diisi nanti saat surat diunggah (unggahSurat()).
+            tanggalKirim: isDraft ? null : new Date(),
+            alasanPeminjaman: data.alasanPeminjaman || null,
+            pangkatGolongan: data.pangkatGolongan || null, // Tercantum pada surat; disimpan agar surat draft bisa diunduh menyusul
+            dokumenUrl: dokumenDataUrl, // Surat pernyataan yang sudah ditandatangani peminjam (null bila DRAFT)
+            status: isDraft ? 'DRAFT' : 'MENUNGGU',
+            detail: {
+              create: detailItems,
+            },
+          },
+          include: includeLengkap,
+        });
+      }, { timeout: 20000, maxWait: 10000 });
+      break; // Transaksi berhasil — keluar dari retry loop, lanjut ke pasca-transaction.
+    } catch (err) {
+      const isUniqueViolation =
+        err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+      if (isUniqueViolation && attempt < MAX_RETRIES) {
+        await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
+        continue;
+      }
+      // Bukan P2002 atau sudah maximal retry — lempar langsung, tidak ada yang perlu di-retry.
+      logger.error('[create] Gagal setelah ' + attempt + ' percobaan', {
         userId,
-        nomorSurat,
-        tahunSurat,
-        tanggalPinjamRencana: data.tanggalPinjamRencana || null,
-        tanggalKembaliRencana: data.tanggalKembaliRencana || null,
-        // Pengajuan langsung: waktu kirim = sekarang. Draft: belum dikirim (null),
-        // diisi nanti saat surat diunggah (unggahSurat()).
-        tanggalKirim: isDraft ? null : new Date(),
-        alasanPeminjaman: data.alasanPeminjaman || null,
-        pangkatGolongan: data.pangkatGolongan || null, // Tercantum pada surat; disimpan agar surat draft bisa diunduh menyusul
-        dokumenUrl: dokumenDataUrl, // Surat pernyataan yang sudah ditandatangani peminjam (null bila DRAFT)
-        status: isDraft ? 'DRAFT' : 'MENUNGGU',
-        detail: {
-          create: detailItems,
-        },
-      },
-      include: includeLengkap,
-    });
-  }, { timeout: 20000, maxWait: 10000 });
+        lastErrorMessage: err.message,
+      });
+      throw new AppError('Gagal membuat pengajuan setelah beberapa percobaan, silakan coba lagi.', 500);
+    }
+  }
 
   // Peminjam (user) diambil dari relasi hasil create — fungsi ini hanya menerima
   // userId, jadi jangan mereferensikan variabel `user` yang tidak ada di scope ini.
@@ -546,17 +575,46 @@ async function batalDraft(id, { userId, role } = {}, requestInfo = {}) {
 // kali dibuat, lalu DISIMPAN agar sama pada setiap unduhan berikutnya dan pada
 // surat peminjaman maupun pengembalian transaksi yang sama. Mengubah objek `p`
 // (in-place) agar surat langsung memakai nomor baru.
+//
+// RETRY LOGIC: meskipun risiko collision di fungsi ini rendah (dipanggil
+// per-record), retry defense-in-depth tetap diterapkan supaya konsisten dengan
+// create(). Kode error P2002 = unique constraint violation dari partial index
+// (bila ada proses lain yang juga menerbitkan nomor secara independent).
 async function pastikanNomorSurat(p) {
   if (p.nomorSurat) return p;
-  const { nomorSurat, tahunSurat } = await prisma.$transaction(async (tx) => {
-    const tahun = p.tahunSurat || new Date().getFullYear();
-    const nomor = await nomorSuratService.ambil(tx, nomorSuratService.JENIS.PEMINJAMAN, tahun);
-    await tx.peminjaman.update({ where: { id: p.id }, data: { nomorSurat: nomor, tahunSurat: tahun } });
-    return { nomorSurat: nomor, tahunSurat: tahun };
+
+  const MAX_RETRIES = 3;
+  const RETRY_DELAY_MS = 100;
+  let lastError;
+
+  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      const { nomorSurat, tahunSurat } = await prisma.$transaction(async (tx) => {
+        const tahun = p.tahunSurat || new Date().getFullYear();
+        const nomor = await nomorSuratService.ambil(tx, nomorSuratService.JENIS.PEMINJAMAN, tahun);
+        await tx.peminjaman.update({ where: { id: p.id }, data: { nomorSurat: nomor, tahunSurat: tahun } });
+        return { nomorSurat: nomor, tahunSurat: tahun };
+      });
+      p.nomorSurat = nomorSurat;
+      p.tahunSurat = tahunSurat;
+      return p;
+    } catch (err) {
+      lastError = err;
+      const isUniqueViolation =
+        err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+      if (isUniqueViolation && attempt < MAX_RETRIES) {
+        await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
+        continue;
+      }
+      break;
+    }
+  }
+
+  logger.error('[pastiNomorSurat] Gagal menerbitkan nomor surat', {
+    peminjamanId: p.id,
+    lastErrorMessage: lastError?.message,
   });
-  p.nomorSurat = nomorSurat;
-  p.tahunSurat = tahunSurat;
-  return p;
+  throw new AppError('Gagal menerbitkan nomor surat, silakan coba lagi.', 500);
 }
 
 // --- Hasilkan Surat Pernyataan Peminjaman (PDF) untuk pengajuan tersimpan ---
@@ -1511,41 +1569,66 @@ async function createByAdmin(adminId, data, dokumenDataUrl, requestInfo = {}) {
 
   const tahunSurat = new Date().getFullYear();
 
-  // Buat peminjaman + potong stok dalam transaksi atomik
-  const created = await prisma.$transaction(async (tx) => {
-    // Atomik: ambil nomor surat + potong stok + create
-    const nomorSurat = await nomorSuratService.ambil(tx, nomorSuratService.JENIS.PEMINJAMAN, tahunSurat);
+  // Buat peminjaman + potong stok dalam transaksi atomik.
+  // RETRY LOGIC: sama seperti create() — P2002 (unique constraint violation dari
+  // partial unique index peminjaman_nomor_surat_tahun_surat_unique) means nomor
+  // surat bentrok, sehingga transaksi diulang agar nomorSuratService.ambil()
+  // memperoleh nomor baru.
+  const MAX_RETRIES = 3;
+  const RETRY_DELAY_MS = 100;
+  let created;
 
-    // Hanya potong stok jika BUKAN draft
-    if (!isDraft) {
-      for (const item of detailItems) {
-        await tx.barang.update({
-          where: { id: item.barangId },
-          data: { jumlahTersedia: { decrement: item.jumlahPinjam } },
+  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      created = await prisma.$transaction(async (tx) => {
+        // Atomik: ambil nomor surat + potong stok + create
+        const nomorSurat = await nomorSuratService.ambil(tx, nomorSuratService.JENIS.PEMINJAMAN, tahunSurat);
+
+        // Hanya potong stok jika BUKAN draft
+        if (!isDraft) {
+          for (const item of detailItems) {
+            await tx.barang.update({
+              where: { id: item.barangId },
+              data: { jumlahTersedia: { decrement: item.jumlahPinjam } },
+            });
+          }
+        }
+
+        return tx.peminjaman.create({
+          data: {
+            kodeTransaksi,
+            kodePeminjaman: kodeSnapshot,
+            userId: data.userId,
+            nomorSurat,
+            tahunSurat,
+            tanggalPengajuan: new Date(),
+            tanggalKirim: isDraft ? null : new Date(),
+            tanggalPinjamRencana: data.tanggalPinjamRencana || null,
+            tanggalKembaliRencana: data.tanggalKembaliRencana || null,
+            pangkatGolongan: data.pangkatGolongan.trim(),
+            dokumenUrl: isDraft ? null : dokumenDataUrl,
+            disetujuiOleh: adminId,
+            status: isDraft ? 'DRAFT' : 'DIPINJAM',
+            detail: { create: detailItems },
+          },
+          include: includeLengkap,
         });
+      }, { timeout: 20000, maxWait: 10000 });
+      break; // Transaksi berhasil — keluar dari retry loop.
+    } catch (err) {
+      const isUniqueViolation =
+        err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+      if (isUniqueViolation && attempt < MAX_RETRIES) {
+        await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
+        continue;
       }
+      logger.error('[createByAdmin] Gagal setelah ' + attempt + ' percobaan', {
+        adminId,
+        lastErrorMessage: err.message,
+      });
+      throw new AppError('Gagal membuat peminjaman setelah beberapa percobaan, silakan coba lagi.', 500);
     }
-
-    return tx.peminjaman.create({
-      data: {
-        kodeTransaksi,
-        kodePeminjaman: kodeSnapshot,
-        userId: data.userId,
-        nomorSurat,
-        tahunSurat,
-        tanggalPengajuan: new Date(),
-        tanggalKirim: isDraft ? null : new Date(),
-        tanggalPinjamRencana: data.tanggalPinjamRencana || null,
-        tanggalKembaliRencana: data.tanggalKembaliRencana || null,
-        pangkatGolongan: data.pangkatGolongan.trim(),
-        dokumenUrl: isDraft ? null : dokumenDataUrl,
-        disetujuiOleh: adminId,
-        status: isDraft ? 'DRAFT' : 'DIPINJAM',
-        detail: { create: detailItems },
-      },
-      include: includeLengkap,
-    });
-  }, { timeout: 20000, maxWait: 10000 });
+  }
 
   // Generate QR Code (non-blocking) — hanya untuk non-draft
   if (!isDraft) {

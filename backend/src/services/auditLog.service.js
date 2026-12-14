@@ -50,6 +50,9 @@ const AKSI = {
   LOGIN_FAILED: 'LOGIN_FAILED',
   REGISTER: 'REGISTER',
   ROLE_SWITCH: 'ROLE_SWITCH',
+
+  // Sistem / job terjadwal
+  SYSTEM_CRON_EXECUTION: 'SYSTEM_CRON_EXECUTION',
 };
 
 // --- Entitas yang didukung ---
@@ -59,6 +62,7 @@ const ENTITAS = {
   USER: 'user',
   AUTH: 'auth',
   SATKER: 'satker',
+  SYSTEM: 'system',
 };
 
 // --- Mapping aksi ke label manusia ---
@@ -93,6 +97,7 @@ const LABEL_AKSI = {
   [AKSI.LOGIN_FAILED]: 'Login Gagal',
   [AKSI.REGISTER]: 'Registrasi',
   [AKSI.ROLE_SWITCH]: 'Berganti Role',
+  [AKSI.SYSTEM_CRON_EXECUTION]: 'Eksekusi Job Terjadwal',
 };
 
 // --- Label manusia untuk entitas ---
@@ -101,6 +106,7 @@ const LABEL_ENTITAS = {
   [ENTITAS.BARANG]: 'Barang',
   [ENTITAS.USER]: 'User',
   [ENTITAS.AUTH]: 'Autentikasi',
+  [ENTITAS.SYSTEM]: 'Sistem',
 };
 
 // --- Label status peminjaman ---

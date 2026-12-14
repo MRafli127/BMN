@@ -104,7 +104,10 @@ const update = asyncHandler(async (req, res) => {
 });
 
 const remove = asyncHandler(async (req, res) => {
-  await barangService.remove(req.params.id, req.user.id, getRequestInfo(req));
+  // req.user.id = identitas aktor; req.user.role = role AKTIF (sudah
+  // divalidasi terhadap role live oleh authMiddleware). Keduanya dipakai
+  // service untuk cek scope satker sebelum menghapus barang.
+  await barangService.remove(req.params.id, req.user.id, getRequestInfo(req), req.user.role);
   return responsSukses(res, { pesan: 'Barang berhasil dihapus.' });
 });
 

@@ -27,14 +27,21 @@ const log = {
 
 // =============================================================================
 //  AUTO-GENERATE JWT SECRETS
-//  Sekali generate, simpan ke .env, tidak berubah sampai di-reset manual
+//  Development : sekali generate, simpan ke .env, tidak berubah sampai
+//                di-reset manual.
+//  Production  : TIDAK BOLEH menulis ke filesystem (serverless read-only).
+//                Secret WAJIB berasal dari environment variable / secret
+//                manager. Generate otomatis di production akan merotasi
+//                secret tiap cold start → seluruh token lama jadi invalid.
+//                Dalam production, secret yang hilang = kegagalan startup
+//                yang eksplisit (fail fast), bukan fallback diam-diam.
 // =============================================================================
 
 function ensureJwtSecrets() {
   const accessVar = 'JWT_ACCESS_SECRET';
   const refreshVar = 'JWT_REFRESH_SECRET';
 
-  // Cek apakah secrets sudah ada di .env
+  // Cek apakah secrets sudah ada di environment (atau .env untuk dev)
   const hasAccessSecret = process.env[accessVar] && process.env[accessVar] !== 'dev_access_secret_minimum_32_chars_xx';
   const hasRefreshSecret = process.env[refreshVar] && process.env[refreshVar] !== 'dev_refresh_secret_minimum_32_chars_yy';
 
@@ -43,7 +50,22 @@ function ensureJwtSecrets() {
     return;
   }
 
-  // Generate secrets baru
+  // PRODUCTION: gagal eksplisit bila secret belum dikonfigurasi.
+  // Jangan pernah menulis file .env di serverless (read-only FS) dan jangan
+  // pernah meng-rotasi secret secara diam-diam.
+  if (isProduction) {
+    const missing = [];
+    if (!hasAccessSecret) missing.push(accessVar);
+    if (!hasRefreshSecret) missing.push(refreshVar);
+    throw new Error(
+      `[ENV] FATAL: ${missing.join(' dan ')} belum dikonfigurasi pada environment production. ` +
+        `Set variable tersebut sebagai environment variable / secret manager di platform hosting. ` +
+        `Aplikasi sengaja TIDAK men-generate secret otomatis di production karena ` +
+        `setiap cold start akan merotasi secret dan membatalkan seluruh token yang sudah terbit.`
+    );
+  }
+
+  // Generate secrets baru (khusus development)
   const newAccessSecret = crypto.randomBytes(32).toString('hex');
   const newRefreshSecret = crypto.randomBytes(32).toString('hex');
 
