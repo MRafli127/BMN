@@ -294,7 +294,12 @@ async function perbaruiProfil(userId, data, activeRole) {
 
 // --- Ganti kata sandi pengguna saat ini ---
 // Saat password berubah, INCREMENT tokenVersion untuk invalidate semua token lama
-async function gantiPassword(userId, { passwordLama, passwordBaru }) {
+async function gantiPassword(userId, roles, { passwordLama, passwordBaru }) {
+  // Superadmin tidak boleh mengganti kata sandi
+  if (Array.isArray(roles) && roles.includes('SUPER_ADMIN')) {
+    throw new AppError('Akun Super Admin tidak dapat mengganti kata sandi.', 403);
+  }
+
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) {
     throw new AppError('Pengguna tidak ditemukan.', 404);
@@ -411,10 +416,21 @@ async function validateSession(user) {
   return { valid: true };
 }
 
+// Throttle: hanya update jika sudah lebih dari 5 menit sejak update terakhir
+// Mencegah lonjakan connection pool saat banyak request konkuren.
+// Key = userId, Value = timestamp update terakhir (ms).
+const lastActivityUpdate = new Map();
+const THROTTLE_MS = 5 * 60 * 1000; // 5 menit
+
 // --- Update last activity timestamp ---
 // Dipanggil oleh auth middleware pada setiap request terproteksi
 // Menggunakan jti sebagai identifier tambahan untuk konsistensi
 async function updateLastActivity(userId, jti) {
+  const now = Date.now();
+  const last = lastActivityUpdate.get(userId) || 0;
+  if (now - last < THROTTLE_MS) return; // skip jika belum lewat 5 menit
+
+  lastActivityUpdate.set(userId, now);
   await prisma.user.update({
     where: { id: userId },
     data: {

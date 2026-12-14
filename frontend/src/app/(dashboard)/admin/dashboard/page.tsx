@@ -215,11 +215,15 @@ export default function AdminDashboardPage() {
       />
 
       {/* Hero eksekutif */}
-      <section className="relative overflow-hidden rounded-2xl bg-brand-gradient p-stack-lg text-white shadow-brand">
-        {/* Orb dekoratif lembut sebagai latar */}
-        <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-white/10 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-20 right-1/4 h-48 w-48 rounded-full bg-sky-400/20 blur-3xl" />
-        <div className="relative flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blue-700 via-blue-600 to-cyan-500 p-6 text-white shadow-lg shadow-blue-700/20 animate-page-in sm:p-8">
+        {/* Dekorasi blob & grid pattern */}
+        <div aria-hidden className="pointer-events-none absolute inset-0">
+          <div className="absolute -left-20 -top-24 h-72 w-72 rounded-full bg-cyan-300/30 blur-3xl" />
+          <div className="absolute -right-32 -bottom-32 h-80 w-80 rounded-full bg-indigo-400/25 blur-3xl" />
+          <div className="absolute inset-0 opacity-[0.07] [background-image:radial-gradient(circle_at_1px_1px,white_1px,transparent_0)] [background-size:24px_24px]" />
+        </div>
+
+        <div className="relative z-10 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div className="flex-1">
             <p className="mb-1 flex items-center gap-2 font-label-sm uppercase tracking-widest text-white/70">
               <Icon name="space_dashboard" className="text-[16px]" fill />
@@ -237,7 +241,7 @@ export default function AdminDashboardPage() {
                 'w-full backdrop-blur-sm sm:w-auto',
                 adaFilter
                   ? 'gap-2 bg-white text-primary hover:bg-white/90'
-                  : 'border border-white/30 bg-white/10 text-white hover:bg-white/20',
+                  : 'bg-white text-primary hover:bg-white/90',
               )}
             >
               <Icon name="calendar_today" className="text-[18px]" />
@@ -254,9 +258,9 @@ export default function AdminDashboardPage() {
             </Button>
             <ExportModal
               trigger={
-                <Button className="w-full border border-white/30 bg-white/10 text-white backdrop-blur-sm hover:bg-white/20 sm:w-auto">
+                <Button className="w-full bg-white text-primary backdrop-blur-sm hover:bg-white/90 sm:w-auto">
                   <Icon name="download" className="text-[18px]" />
-                  <span className="hidden sm:inline">Ekspor</span>
+                  <span className="hidden sm:inline">Export</span>
                 </Button>
               }
             />
@@ -382,28 +386,6 @@ export default function AdminDashboardPage() {
               </button>
             </div>
 
-            {/* Total Peminjam - Full Width */}
-            <button
-              onClick={() => router.push(RUTE.adminKategori('peminjam'))}
-              className="group relative mt-2 w-full"
-            >
-              <div className="absolute inset-0 rounded-2xl bg-gradient-to-r from-violet-500/20 to-purple-600/20 opacity-0 blur-lg transition-opacity duration-500 group-hover:opacity-100" />
-              <div className="relative flex items-center justify-between rounded-2xl border-2 border-slate-200/50 bg-white p-4 shadow-md transition-all duration-300 hover:border-violet-300/50 hover:shadow-xl hover:-translate-y-1 active:scale-[0.98]">
-                <div className="flex items-center gap-4">
-                  <div className="absolute inset-x-0 top-0 h-1 rounded-t-xl bg-gradient-to-r from-violet-500 to-purple-600 opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-purple-600 shadow-lg shadow-violet-500/30 transition-transform duration-300 group-hover:scale-110 group-hover:shadow-xl">
-                    <Icon name="group" className="h-6 w-6 text-white" />
-                  </div>
-                  <div className="text-left">
-                    <span className="text-xs font-medium text-slate-500">Total Peminjam</span>
-                    <p className="font-jakarta text-xl font-bold text-violet-600">{s.totalPeminjam}</p>
-                  </div>
-                </div>
-                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 transition-all duration-300 group-hover:translate-x-1 group-hover:bg-violet-100 opacity-0 group-hover:opacity-100">
-                  <Icon name="chevron_right" className="h-5 w-5 text-violet-500" />
-                </div>
-              </div>
-            </button>
           </div>
 
           {/* Kolom Kanan: Inventaris Barang */}
@@ -481,6 +463,29 @@ export default function AdminDashboardPage() {
                   </div>
                   <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 transition-all duration-300 group-hover:translate-x-1 group-hover:bg-red-100 opacity-0 group-hover:opacity-100">
                     <Icon name="chevron_right" className="h-5 w-5 text-red-500" />
+                  </div>
+                </div>
+              </button>
+
+              {/* Total Peminjam */}
+              <button
+                onClick={() => router.push(RUTE.adminKategori('peminjam'))}
+                className="group relative w-full"
+              >
+                <div className="absolute inset-0 rounded-2xl bg-gradient-to-br from-violet-500/20 to-purple-600/20 opacity-0 blur-lg transition-opacity duration-500 group-hover:opacity-100" />
+                <div className="relative flex items-center justify-between rounded-2xl border-2 border-slate-200/50 bg-white p-4 shadow-md transition-all duration-300 hover:border-violet-300/50 hover:shadow-xl hover:-translate-y-1 active:scale-[0.98]">
+                  <div className="absolute inset-x-0 top-0 h-1 rounded-t-xl bg-gradient-to-r from-violet-500 to-purple-600 opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
+                  <div className="flex items-center gap-4">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-purple-600 shadow-lg shadow-violet-500/30 transition-transform duration-300 group-hover:scale-110 group-hover:shadow-xl">
+                      <Icon name="group" className="h-6 w-6 text-white" />
+                    </div>
+                    <div className="text-left">
+                      <span className="text-sm font-semibold text-slate-500">Total Peminjam</span>
+                      <p className="font-jakarta text-2xl font-bold text-violet-600">{s.totalPeminjam}</p>
+                    </div>
+                  </div>
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 transition-all duration-300 group-hover:translate-x-1 group-hover:bg-violet-100 opacity-0 group-hover:opacity-100">
+                    <Icon name="chevron_right" className="h-5 w-5 text-violet-500" />
                   </div>
                 </div>
               </button>
